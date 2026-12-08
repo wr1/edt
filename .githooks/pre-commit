@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(git rev-parse --show-toplevel)
+cd -- "$root"
+shopt -s globstar nullglob dotglob
+
+failed=0
+
+check_file() {
+    local source=$1 vendor=$2 expected staged
+    if [[ ! -f $source ]]; then
+        printf 'pre-commit: dependency file is missing: %s\n' "$source" >&2
+        failed=1
+        return
+    fi
+
+    expected=$(git hash-object --no-filters -- "$source")
+    staged=$(git rev-parse --verify --quiet ":$vendor") || staged=
+    if [[ $expected != "$staged" ]]; then
+        printf 'pre-commit: copy %s to %s and stage it.\n' "$source" "$vendor" >&2
+        failed=1
+    fi
+}
+
+check_dependency() {
+    local name=$1 override=$2 checkout vendor
+    shift 2
+    checkout=${override:-../$name}
+    vendor=third_party/$name
+
+    if [[ ! -d $checkout ]]; then
+        if [[ -n $override ]]; then
+            printf 'pre-commit: %s checkout does not exist: %s\n' "$name" "$checkout" >&2
+            failed=1
+        else
+            printf 'pre-commit: skipped %s freshness check (no sibling checkout).\n' "$name" >&2
+        fi
+        return
+    fi
+    checkout=$(cd -- "$checkout" && pwd -P)
+
+    local file relative
+    for relative in "$@"; do
+        check_file "$checkout/$relative" "$vendor/$relative"
+    done
+    if [[ $name == cpptui ]]; then
+        for file in "$checkout"/include/cpptui/**/*; do
+            if [[ -f $file ]]; then
+                relative=${file#"$checkout"/}
+                if [[ $relative != include/cpptui/cpptui.hpp ]]; then
+                    check_file "$file" "$vendor/$relative"
+                fi
+            fi
+        done
+        while IFS= read -r -d '' file; do
+            relative=${file#"$vendor"/}
+            if [[ ! -f $checkout/$relative ]]; then
+                printf 'pre-commit: remove and stage %s (absent from %s).\n' "$file" "$checkout" >&2
+                failed=1
+            fi
+        done < <(git ls-files -z -- "$vendor/include/cpptui/")
+    fi
+}
+
+check_dependency cpptui "${CPPTUI_DIR:-}" LICENSE apps/treedit/io.hpp include/cpptui/cpptui.hpp
+check_dependency treeparsepp "${TREEPARSEPP_DIR:-}" LICENSE include/treeparsepp/treeparsepp.hpp
+exit "$failed"

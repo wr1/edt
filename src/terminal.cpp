@@ -63,10 +63,10 @@ void copy_to_system_clipboard(std::string_view value) {
     cpptui::detail::write_all(sequence + '\x07');
 }
 
-void run(const fs::path& path) {
+void run(const fs::path& path, const theme::Palette& palette) {
     if (!::isatty(STDIN_FILENO) || !::isatty(STDOUT_FILENO))
         throw std::runtime_error("Interactive mode requires a terminal");
-    App app(path);
+    App app(path, palette);
     Terminal terminal;
     bool redraw = true;
     while (app.running) {

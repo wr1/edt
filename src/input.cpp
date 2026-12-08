@@ -245,6 +245,30 @@ void App::open_tree_menu(const Entry& entry, Position anchor) {
     open_menu(anchor);
 }
 
+void App::open_theme_menu() {
+    auto button = std::find_if(buttons.begin(), buttons.end(), [](const auto& item) {
+        return item.second == Action::Theme;
+    });
+    if (button == buttons.end()) return;
+
+    menu_items.clear();
+    std::size_t selected_theme = 0;
+    for (const auto* palette : theme::palettes) {
+        const bool current = palette->name == colors.name;
+        if (current) selected_theme = menu_items.size();
+        menu_items.push_back({std::string(palette->label), current ? "✓" : "", palette});
+    }
+    open_menu({button->first.x, button->first.bottom()});
+    menu_selection = selected_theme;
+}
+
+void App::set_theme(const theme::Palette& palette) {
+    if (colors.name == palette.name) return;
+    colors = palette;
+    for (auto& [path, document] : documents)
+        document.syntax = syntax::Highlighter(document.syntax.language(), colors.syntax);
+}
+
 void App::open_menu(Position anchor) {
     auto first = std::find_if(menu_items.begin(), menu_items.end(), [](const MenuItem& item) { return item.enabled; });
     menu_selection = first - menu_items.begin();
@@ -278,7 +302,8 @@ void App::choose_menu_item(std::size_t index) {
     const auto& command = menu_items[index].command;
     if (const auto* action = std::get_if<Action>(&command)) act(*action);
     else if (const auto* letter = std::get_if<char32_t>(&command)) key({.ch = *letter, .ctrl = true});
-    else show_annotation(std::get<AnnotationTarget>(command), true);
+    else if (const auto* target = std::get_if<AnnotationTarget>(&command)) show_annotation(*target, true);
+    else set_theme(*std::get<const theme::Palette*>(command));
 }
 
 void App::paste(std::string_view value) {
@@ -364,6 +389,9 @@ void App::mouse(const MouseEvent& mouse) {
             auto row = note->editor.offset + mouse.y - note_area.y;
             if (row < note->text.lines.size())
                 note->place_caret(row, mouse.x - note_area.x, mouse.shift);
+        } else {
+            for (auto [area, action] : buttons)
+                if (action == Action::Theme && contains(area, mouse.x, mouse.y)) return act(action);
         }
         return;
     }

@@ -14,6 +14,7 @@
 
 #include "annotations.hpp"
 #include "document.hpp"
+#include "theme.hpp"
 
 namespace edt {
 
@@ -23,12 +24,12 @@ struct Entry {
     bool directory;
 };
 
-enum class Action { New, NewHere, Edit, Annotate, Move, CopyPath, Save, SaveAll, Clear, Refresh, Help, Quit, FocusTree, FocusEditor };
+enum class Action { New, NewHere, Edit, Annotate, Move, CopyPath, Save, SaveAll, Clear, Refresh, Theme, Help, Quit, FocusTree, FocusEditor };
 enum class Prompt { None, New, Move, Help, Quit, Vim };
 
 class App {
 public:
-    explicit App(const fs::path& path);
+    explicit App(const fs::path& path, const theme::Palette& palette = theme::tokyo_night);
     void render(cpptui::Frame& frame);
     void key(cpptui::event::KeyEvent key);
     void mouse(const cpptui::event::MouseEvent& mouse);
@@ -40,6 +41,7 @@ public:
     std::string status;
 
 private:
+    theme::Palette colors;
     fs::path root;
     std::set<fs::path> expanded{fs::path{}};
     std::vector<Entry> tree;
@@ -96,8 +98,8 @@ private:
 
     struct MenuItem {
         std::string label;
-        std::string_view shortcut;
-        std::variant<char32_t, Action, AnnotationTarget> command;
+        std::string_view hint;
+        std::variant<char32_t, Action, AnnotationTarget, const theme::Palette*> command;
         bool enabled = true;
     };
     std::optional<cpptui::Position> menu_anchor;
@@ -124,6 +126,8 @@ private:
     void edit_key(Document& doc, cpptui::event::KeyEvent key);
     void open_edit_menu(const Document& doc, cpptui::Position anchor);
     void open_tree_menu(const Entry& entry, cpptui::Position anchor);
+    void open_theme_menu();
+    void set_theme(const theme::Palette& palette);
     void open_menu(cpptui::Position anchor);
     void move_path(const fs::path& source, const fs::path& destination);
     std::optional<fs::path> drop_destination(const fs::path& source, const Entry& target) const;

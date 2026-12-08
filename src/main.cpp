@@ -1,5 +1,6 @@
 #include "annotations.hpp"
 #include "terminal.hpp"
+#include "theme.hpp"
 
 #include <algorithm>
 #include <iostream>
@@ -11,6 +12,7 @@
 namespace {
 struct Open {
     std::string path;
+    std::string theme;
 };
 
 struct GetAnnotations {
@@ -66,13 +68,17 @@ void get_annotations(const GetAnnotations& options) {
 }
 
 int main(int argc, char** argv) {
+    std::vector<tp::value> theme_names;
+    for (const auto* palette : edt::theme::palettes) theme_names.emplace_back(std::string(palette->name));
     tp::cli cli{.name = "edt", .help = "Edit and annotate a workspace tree in the terminal.",
                 .default_ = "open"};
     cli.commands.push_back({
         .name = "open",
         .help = "Open a workspace directory or a file.",
-        .callback = tp::bind([](const Open& options) { edt::run(options.path); }),
+        .callback = tp::bind([](const Open& options) { edt::run(options.path, edt::theme::named(options.theme)); }),
         .arguments = {{.name = "path", .help = "Directory or file", .nargs = "?", .default_ = "."}},
+        .options = {{.flags = {"--theme"}, .help = "Editor color theme",
+                     .default_ = std::string(edt::theme::tokyo_night.name), .choices = std::move(theme_names)}},
     });
     cli.subgroups.push_back({
         .name = "agent",

@@ -1,5 +1,4 @@
 #include "document.hpp"
-#include "theme.hpp"
 
 #include <algorithm>
 #include <array>
@@ -18,15 +17,8 @@ using namespace cpptui;
 using event::KeyCode;
 using event::KeyEvent;
 using syntax::Language;
-using namespace theme;
 
 namespace {
-syntax::Palette palette() {
-    return {.text = Style{}.fg(Color::rgb(202, 211, 245)), .keyword = blue.bold(), .string = green,
-            .number = pink, .comment = muted.italic(), .punctuation = muted,
-            .function = Style{}.fg(Color::rgb(125, 207, 255)).bold()};
-}
-
 std::string normalize_newlines(std::string_view value) {
     std::string result;
     result.reserve(value.size());
@@ -75,8 +67,9 @@ std::string read_document(const fs::path& path) {
 NonTextFile::NonTextFile(const fs::path& path)
     : std::runtime_error("Non-text file: " + path.filename().string()) {}
 
-Document::Document(fs::path path, std::string label, Language language, bool annotation)
-    : file(std::move(path)), title(std::move(label)), syntax(language, palette()) {
+Document::Document(fs::path path, std::string label, Language language,
+                   const syntax::Palette& palette, bool annotation)
+    : file(std::move(path)), title(std::move(label)), syntax(language, palette) {
     if (fs::exists(file)) {
         original = annotation ? treedit::read_file(file) : read_document(file);
         crlf = original->find("\r\n") != std::string::npos;

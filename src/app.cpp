@@ -44,7 +44,7 @@ void rename_path(const fs::path& source, const fs::path& destination) {
 }
 } // namespace
 
-App::App(const fs::path& path) {
+App::App(const fs::path& path, const theme::Palette& palette) : colors(palette) {
     auto absolute = fs::canonical(path);
     const bool directory = fs::is_directory(absolute);
     root = directory ? absolute : absolute.parent_path();
@@ -132,7 +132,8 @@ Document& App::load(const fs::path& path) {
     auto absolute = checked_path(path);
     if (!fs::is_regular_file(absolute))
         throw std::runtime_error("Cannot open " + label(path));
-    return documents.try_emplace(path, absolute, label(path), cpptui::syntax::for_path(path.string())).first->second;
+    return documents.try_emplace(path, absolute, label(path), cpptui::syntax::for_path(path.string()),
+                                 colors.syntax).first->second;
 }
 
 void App::refresh_annotations() {
@@ -185,7 +186,8 @@ Document& App::load_annotation(const AnnotationTarget& target) {
     auto title = "Annotation · " + label(target.path);
     if (target.range) title += " · " + annotation_location(target);
     auto key = annotation_path(target.path, target.range);
-    auto& document = documents.try_emplace(key, checked_path(key), title, Language::Markdown, true).first->second;
+    auto& document = documents.try_emplace(key, checked_path(key), title, Language::Markdown,
+                                          colors.syntax, true).first->second;
     annotation_index[target.path].try_emplace(target.range, &document);
     return document;
 }
@@ -528,6 +530,9 @@ void App::act(Action action) {
         refresh(tree[tree_row].path);
         refresh_annotations();
         status = "Tree refreshed";
+        break;
+    case Action::Theme:
+        open_theme_menu();
         break;
     case Action::Help:
         prompt = Prompt::Help;

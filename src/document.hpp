@@ -29,7 +29,7 @@ struct Document {
     cpptui::syntax::Highlighter syntax;
 
     Document(std::filesystem::path path, std::string label, cpptui::syntax::Language language,
-             bool annotation = false);
+             const cpptui::syntax::Palette& palette, bool annotation = false);
     bool dirty() const;
     bool has_saved_version() const { return original.has_value(); }
     const std::vector<Heading>& headings() const;

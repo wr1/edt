@@ -1,12 +1,10 @@
 #include "app.hpp"
-#include "theme.hpp"
 
 #include <algorithm>
 #include <iterator>
 
 namespace edt {
 using namespace cpptui;
-using namespace theme;
 
 namespace {
 Rect rect(int x, int y, int width, int height = 1) {
@@ -25,7 +23,7 @@ void fit_column(Document& doc, std::size_t width) {
     if (column >= cursor.horizontal + width) cursor.horizontal = column - width + 1;
 }
 
-void render_line(Frame& frame, Rect area, Document& doc, std::size_t line, bool focused, bool show_cursor,
+void render_line(Frame& frame, const theme::Palette& colors, Rect area, Document& doc, std::size_t line, bool focused, bool show_cursor,
                  bool annotated = false) {
     auto& buffer = frame.buffer();
     auto& state = doc.editor;
@@ -33,13 +31,13 @@ void render_line(Frame& frame, Rect area, Document& doc, std::size_t line, bool 
     auto width = area.width > gutter ? area.width - gutter : 0;
     auto y = area.y;
     bool caret = focused && line == state.selected;
-    auto style = caret ? paper.patch(active) : paper;
+    auto style = caret ? colors.paper.patch(colors.active) : colors.paper;
     buffer.set_style(area, style);
     auto number = std::to_string(line + 1);
     number.insert(0, gutter - 2 - number.size(), ' ');
-    buffer.set_string(area.x, y, number + (caret ? " ▎" : "  "), style.patch(muted), area.width);
+    buffer.set_string(area.x, y, number + (caret ? " ▎" : "  "), style.patch(colors.muted), area.width);
     if (annotated && area.width >= gutter - 1)
-        buffer.set_string(area.x + gutter - 2, y, "✎", style.patch(pink), 1);
+        buffer.set_string(area.x + gutter - 2, y, "✎", style.patch(colors.annotation), 1);
     if (!width) return;
     const auto x = area.x + gutter;
     auto visible = syntax::viewport(doc.syntax.line(doc.text, line), state.horizontal, width);
@@ -67,8 +65,8 @@ void render_line(Frame& frame, Rect area, Document& doc, std::size_t line, bool 
 void App::render_tree(Frame& frame) {
     auto& buffer = frame.buffer();
     const bool focused = tree_focus && !note;
-    const auto background = focused ? panel : panel.dim();
-    const auto directory_style = focused ? blue.bold() : blue;
+    const auto background = focused ? colors.panel : colors.panel.dim();
+    const auto directory_style = focused ? colors.accent.bold() : colors.accent;
     buffer.set_style(tree_area, background);
     if (!tree_area.height) return;
     if (tree_row < tree_top) tree_top = tree_row;
@@ -78,8 +76,8 @@ void App::render_tree(Frame& frame) {
         const auto& entry = tree[i];
         int y = tree_area.y + i - tree_top;
         const bool drop_target = tree_drag && tree_drag->target == entry.path;
-        auto style = drop_target ? background.patch(active).patch(green)
-                                 : i == tree_row && focused ? background.patch(active) : background;
+        auto style = drop_target ? background.patch(colors.active).patch(colors.success)
+                                 : i == tree_row && focused ? background.patch(colors.active) : background;
         buffer.set_style(rect(0, y, tree_area.width), style);
         auto name = entry.path.empty() ? root.filename().string() : entry.path.filename().string();
         if (name.empty()) name = root.string();
@@ -93,11 +91,11 @@ void App::render_tree(Frame& frame) {
         auto doc = documents.find(entry.path);
         if (doc != documents.end() && doc->second.dirty()) name += " *";
         buffer.set_string(0, y, prefix + name,
-                          style.patch(drop_target ? green.bold() : entry.directory ? directory_style
-                              : selected.contains(entry.path) ? green : Style{}),
+                          style.patch(drop_target ? colors.success.bold() : entry.directory ? directory_style
+                              : selected.contains(entry.path) ? colors.success : Style{}),
                           tree_area.width);
         if (annotated && marker_x < tree_area.width) {
-            buffer.set_string(marker_x, y, "✎", style.patch(pink), 1);
+            buffer.set_string(marker_x, y, "✎", style.patch(colors.annotation), 1);
             annotation_hits.push_back({rect(marker_x, y, 1), markers.targets(entry.path)});
         }
     }
@@ -107,7 +105,7 @@ void App::render_documents(Frame& frame) {
     auto& buffer = frame.buffer();
     if (edit_area.is_empty()) return;
     if (view.empty()) {
-        buffer.set_string(edit_area.x + 1, edit_area.y + 1, "Open a file from the tree.", muted,
+        buffer.set_string(edit_area.x + 1, edit_area.y + 1, "Open a file from the tree.", colors.muted,
                           edit_area.width - 1);
         return;
     }
@@ -133,7 +131,7 @@ void App::render_documents(Frame& frame) {
         if (index == active_doc) fit_column(doc, edit_area.width);
         if (row >= top) {
             int y = edit_area.y + row - top;
-            auto style = panel.patch(index == active_doc ? green.bold() : blue);
+            auto style = colors.panel.patch(index == active_doc ? colors.success.bold() : colors.accent);
             buffer.set_style(rect(edit_area.x, y, edit_area.width), style);
             std::string caption = "  ";
             if (markers.whole_path) {
@@ -156,7 +154,7 @@ void App::render_documents(Frame& frame) {
         for (auto line = first; line < end; ++line) {
             const auto y = edit_area.y + row + line - top;
             const auto ranges = markers.lines.find(line + 1);
-            render_line(frame, rect(edit_area.x, y, edit_area.width),
+            render_line(frame, colors, rect(edit_area.x, y, edit_area.width),
                         doc, line, index == active_doc,
                         !note && !menu_anchor && !tree_focus && prompt == Prompt::None,
                         ranges != markers.lines.end());
@@ -232,7 +230,7 @@ void App::render_minimap(Frame& frame, std::size_t caret_row, std::size_t total_
     }
 
     auto& buffer = frame.buffer();
-    buffer.set_style(minimap_area, panel);
+    buffer.set_style(minimap_area, colors.panel);
     minimap_targets.reserve(height);
     const auto first_visible = band(top);
     const auto last_visible = band(std::min(total_rows, top + edit_area.height) - 1);
@@ -243,29 +241,29 @@ void App::render_minimap(Frame& frame, std::size_t caret_row, std::size_t total_
         auto& cell = rows[row];
         const auto y = minimap_area.y + row;
         const bool visible = row >= first_visible && row <= last_visible;
-        const auto style = visible ? panel.patch(active) : panel;
+        const auto style = visible ? colors.panel.patch(colors.active) : colors.panel;
         buffer.set_style(rect(x, y, minimap_area.width), style);
-        buffer.set_string(x, y, visible ? "▐" : "┊", style.patch(visible ? blue : muted), 1);
+        buffer.set_string(x, y, visible ? "▐" : "┊", style.patch(visible ? colors.accent : colors.muted), 1);
         for (std::size_t level = 1; level <= cell.depth; ++level) {
             if (!(cell.nesting & (1u << (level - 1)))) continue;
             const bool current = level == cell.depth;
-            const auto color = section_levels[level - 1];
+            const auto color = colors.section_levels[level - 1];
             buffer.set_string(x + level, y, current ? "┃" : "│",
                               style.patch(current ? color : color.dim()), 1);
         }
         if (cell.heading) {
             const auto level = cell.heading->level;
             buffer.set_string(label_x, y, "#" + std::to_string(level),
-                              style.patch(section_levels[level - 1].bold()), 2);
+                              style.patch(colors.section_levels[level - 1].bold()), 2);
         } else {
             buffer.set_string(label_x, y, cell.header ? "━╸" : "▪",
-                              style.patch(cell.header || cell.alternate ? blue : muted), 2);
+                              style.patch(cell.header || cell.alternate ? colors.accent : colors.muted), 2);
         }
         if (cell.annotation) {
-            buffer.set_string(label_x + 2, y, "✎", style.patch(pink), 1);
+            buffer.set_string(label_x + 2, y, "✎", style.patch(colors.annotation), 1);
             annotation_hits.push_back({rect(label_x + 2, y, 1), std::move(cell.notes)});
         }
-        if (row == caret) buffer.set_string(label_x + 3, y, "◆", style.patch(green), 1);
+        if (row == caret) buffer.set_string(label_x + 3, y, "◆", style.patch(colors.success), 1);
 
         const auto begin = (row * total_rows + height - 1) / height;
         const auto end = ((row + 1) * total_rows + height - 1) / height;
@@ -288,7 +286,7 @@ void App::render_annotation(Frame& frame) {
     buffer.clear(box);
     auto title = " " + note->title + (note->dirty() ? " * " : " ");
     auto border = Block{}.borders(Borders::ALL).border_type(BorderType::Rounded)
-        .style(panel).border_style(blue).title(Line(title).bold());
+        .style(colors.panel).border_style(colors.accent).title(Line(title).bold());
     border.render(frame, box);
 
     auto inner = border.inner(box);
@@ -301,20 +299,20 @@ void App::render_annotation(Frame& frame) {
     fit_column(*note, inner.width);
     auto end = std::min(note->text.lines.size(), editor.offset + note_area.height);
     for (auto line = editor.offset; line < end; ++line)
-        render_line(frame, rect(inner.x, inner.y + line - editor.offset, inner.width),
+        render_line(frame, colors, rect(inner.x, inner.y + line - editor.offset, inner.width),
                     *note, line, true, !menu_anchor && prompt == Prompt::None);
 
     note_save = rect(inner.x, inner.bottom() - 1, 6);
     note_close = rect(inner.x + 7, inner.bottom() - 1, 7);
-    buffer.set_string(note_save.x, note_save.y, " Save ", panel.patch(green.bold()), note_save.width);
-    buffer.set_string(note_close.x, note_close.y, " Close ", panel.patch(blue), note_close.width);
+    buffer.set_string(note_save.x, note_save.y, " Save ", colors.panel.patch(colors.success.bold()), note_save.width);
+    buffer.set_string(note_close.x, note_close.y, " Close ", colors.panel.patch(colors.accent), note_close.width);
 }
 
 void App::render_edit_menu(Frame& frame) {
     const auto area = frame.area();
     int width = 24;
     for (const auto& item : menu_items) {
-        const auto columns = EditorState::width(item.label) + item.shortcut.size() + 5;
+        const auto columns = EditorState::width(item.label) + EditorState::width(item.hint) + 5;
         width = std::max(width, static_cast<int>(std::min<std::size_t>(columns, area.width)));
     }
     const auto rows = std::min<std::size_t>(menu_items.size(), area.height - 2);
@@ -324,34 +322,35 @@ void App::render_edit_menu(Frame& frame) {
     auto& buffer = frame.buffer();
     buffer.clear(box);
     auto border = Block{}.borders(Borders::ALL).border_type(BorderType::Rounded)
-        .style(panel).border_style(blue);
+        .style(colors.panel).border_style(colors.accent);
     border.render(frame, box);
     menu_rows = border.inner(box);
 
     menu_top = std::min(menu_top, menu_items.size() - rows);
     if (menu_selection < menu_top) menu_top = menu_selection;
     if (menu_selection >= menu_top + rows) menu_top = menu_selection + 1 - rows;
-    if (menu_top > 0) buffer.set_string(box.right() - 3, box.y, "↑", panel.patch(blue), 1);
+    if (menu_top > 0) buffer.set_string(box.right() - 3, box.y, "↑", colors.panel.patch(colors.accent), 1);
     if (menu_top + rows < menu_items.size())
-        buffer.set_string(box.right() - 3, box.bottom() - 1, "↓", panel.patch(blue), 1);
+        buffer.set_string(box.right() - 3, box.bottom() - 1, "↓", colors.panel.patch(colors.accent), 1);
 
     for (std::size_t row = 0; row < rows; ++row) {
         const auto index = menu_top + row;
         const auto& item = menu_items[index];
-        auto style = index == menu_selection ? panel.patch(active) : panel;
+        auto style = index == menu_selection ? colors.panel.patch(colors.active) : colors.panel;
         const auto y = menu_rows.y + row;
         buffer.set_style(rect(menu_rows.x, y, menu_rows.width), style);
-        buffer.set_string(menu_rows.x + 1, y, item.label, item.enabled ? style : style.patch(muted),
+        buffer.set_string(menu_rows.x + 1, y, item.label, item.enabled ? style : style.patch(colors.muted),
                           menu_rows.width - 2);
-        buffer.set_string(menu_rows.right() - 1 - item.shortcut.size(), y, item.shortcut,
-                          style.patch(item.enabled ? blue : muted), item.shortcut.size());
+        const auto hint_width = EditorState::width(item.hint);
+        buffer.set_string(menu_rows.right() - 1 - hint_width, y, item.hint,
+                          style.patch(item.enabled ? colors.accent : colors.muted), hint_width);
     }
 }
 
 void App::render(Frame& frame) {
     auto area = frame.area();
     auto& buffer = frame.buffer();
-    buffer.set_style(area, paper);
+    buffer.set_style(area, colors.paper);
     buttons.clear();
     annotation_hits.clear();
     note_area = note_save = note_close = {};
@@ -360,18 +359,18 @@ void App::render(Frame& frame) {
     if (area.height < 6 || area.width < 24) {
         menu_anchor.reset();
         menu_rows = {};
-        buffer.set_string(0, 0, "Resize terminal · Ctrl+Q quits", muted, area.width);
+        buffer.set_string(0, 0, "Resize terminal · Ctrl+Q quits", colors.muted, area.width);
         tree_area = edit_area = {};
         return;
     }
-    buffer.set_style(rect(0, 0, area.width), panel);
-    buffer.set_string(0, 0, " edt / ", panel.patch(green.bold()), area.width);
-    buffer.set_string(7, 0, root.string(), panel.patch(muted), area.width - 7);
+    buffer.set_style(rect(0, 0, area.width), colors.panel);
+    buffer.set_string(0, 0, " edt / ", colors.panel.patch(colors.success.bold()), area.width);
+    buffer.set_string(7, 0, root.string(), colors.panel.patch(colors.muted), area.width - 7);
     int x = 1, y = 1;
     const std::pair<std::string_view, Action> toolbar[] = {
         {"New", Action::New}, {"Edit", Action::Edit}, {"Annotate", Action::Annotate},
         {"Save", Action::Save}, {"Save all", Action::SaveAll}, {"Clear", Action::Clear},
-        {"Refresh", Action::Refresh}, {"Help", Action::Help}, {"Quit", Action::Quit},
+        {"Refresh", Action::Refresh}, {"Theme", Action::Theme}, {"Help", Action::Help}, {"Quit", Action::Quit},
     };
     for (auto [name, action] : toolbar) {
         int width = name.size() + 2;
@@ -381,7 +380,7 @@ void App::render(Frame& frame) {
         }
         if (y + 2 >= area.height) break;
         auto button = rect(x, y, width);
-        auto style = action == Action::Save || action == Action::SaveAll ? panel.patch(green) : panel.patch(blue);
+        auto style = action == Action::Save || action == Action::SaveAll ? colors.panel.patch(colors.success) : colors.panel.patch(colors.accent);
         buffer.set_string(x, y, " " + std::string(name) + " ", style, width);
         buttons.emplace_back(button, action);
         x += width + 1;
@@ -395,24 +394,24 @@ void App::render(Frame& frame) {
         const bool has_sections = std::any_of(view.begin(), view.end(), [](const Document* doc) {
             return !doc->headings().empty();
         });
-        const int guide_width = has_sections ? std::size(section_levels) : 1;
+        const int guide_width = has_sections ? std::size(colors.section_levels) : 1;
         const int minimap_width = 1 + guide_width + minimap_info_width;
         edit_area.width -= minimap_width;
         minimap_area = rect(edit_area.right(), y, minimap_width, edit_area.height);
     }
     for (int line = y; line < area.height - 1; ++line)
-        buffer.set_string(side, line, "│", muted, 1);
+        buffer.set_string(side, line, "│", colors.muted, 1);
     render_tree(frame);
     render_documents(frame);
     if (note) render_annotation(frame);
 
     auto bar = rect(0, area.height - 1, area.width);
-    buffer.set_style(bar, panel);
+    buffer.set_style(bar, colors.panel);
     auto tree_button = rect(1, bar.y, 6);
     auto editor_button = rect(tree_button.right() + 1, bar.y, 8);
-    auto focus_style = panel.patch(green.bold()).patch(active);
-    buffer.set_string(tree_button.x, bar.y, " Tree ", !note && tree_focus ? focus_style : panel.patch(blue), tree_button.width);
-    buffer.set_string(editor_button.x, bar.y, " Editor ", !note && !tree_focus ? focus_style : panel.patch(blue), editor_button.width);
+    auto focus_style = colors.panel.patch(colors.success.bold()).patch(colors.active);
+    buffer.set_string(tree_button.x, bar.y, " Tree ", !note && tree_focus ? focus_style : colors.panel.patch(colors.accent), tree_button.width);
+    buffer.set_string(editor_button.x, bar.y, " Editor ", !note && !tree_focus ? focus_style : colors.panel.patch(colors.accent), editor_button.width);
     buttons.emplace_back(tree_button, Action::FocusTree);
     buttons.emplace_back(editor_button, Action::FocusEditor);
     auto footer = status;
@@ -423,31 +422,31 @@ void App::render(Frame& frame) {
         else footer = "Ctrl+Shift+← tree · F2 save all";
     }
     auto footer_x = editor_button.right() + 1;
-    buffer.set_string(footer_x, bar.y, footer, panel.patch(muted), bar.width - footer_x);
+    buffer.set_string(footer_x, bar.y, footer, colors.panel.patch(colors.muted), bar.width - footer_x);
     if (prompt == Prompt::New || prompt == Prompt::Move) {
         if (!status.empty()) {
-            buffer.set_style(rect(0, bar.y - 1, bar.width), panel);
-            buffer.set_string(1, bar.y - 1, status, panel.patch(pink), bar.width - 1);
+            buffer.set_style(rect(0, bar.y - 1, bar.width), colors.panel);
+            buffer.set_string(1, bar.y - 1, status, colors.panel.patch(colors.error), bar.width - 1);
         }
         buffer.clear(bar);
-        buffer.set_style(bar, panel);
+        buffer.set_style(bar, colors.panel);
         const std::string_view label = prompt == Prompt::New ? "New path: " : "Move to: ";
-        buffer.set_string(0, bar.y, label, panel.patch(green), label.size());
-        TextInput{}.style(panel).focused(true).placeholder("Workspace-relative path").render(
+        buffer.set_string(0, bar.y, label, colors.panel.patch(colors.success), label.size());
+        TextInput{}.style(colors.panel).focused(true).placeholder("Workspace-relative path").render(
             frame, rect(label.size(), bar.y, bar.width - label.size()), input);
     } else if (prompt == Prompt::Quit) {
         if (!status.empty()) {
             auto message = rect(0, bar.y - 1, bar.width);
             buffer.clear(message);
-            buffer.set_style(message, panel);
-            buffer.set_string(0, message.y, status, panel.patch(pink), message.width);
+            buffer.set_style(message, colors.panel);
+            buffer.set_string(0, message.y, status, colors.panel.patch(colors.error), message.width);
         }
         buffer.clear(bar);
-        buffer.set_style(bar, panel);
+        buffer.set_style(bar, colors.panel);
         constexpr std::string_view save_and_quit = "[s] Save all & quit";
         const auto save_button = rect(0, bar.y, std::min<std::size_t>(bar.width, save_and_quit.size()));
-        buffer.set_string(save_button.x, bar.y, save_and_quit, panel.patch(green.bold()), save_button.width);
-        buffer.set_string(save_button.right(), bar.y, "  [d] Discard  [Esc] Cancel", panel.patch(pink),
+        buffer.set_string(save_button.x, bar.y, save_and_quit, colors.panel.patch(colors.success.bold()), save_button.width);
+        buffer.set_string(save_button.right(), bar.y, "  [d] Discard  [Esc] Cancel", colors.panel.patch(colors.error),
                           bar.width - save_button.width);
         buttons.emplace_back(save_button, Action::SaveAll);
     } else if (prompt == Prompt::Vim) {
@@ -455,9 +454,9 @@ void App::render(Frame& frame) {
         auto box = rect((area.width - width) / 2, (area.height - 3) / 2, width, 3);
         buffer.clear(box);
         auto border = Block{}.borders(Borders::ALL).border_type(BorderType::Rounded)
-            .style(panel).border_style(blue).title(Line(" Vim command "));
+            .style(colors.panel).border_style(colors.accent).title(Line(" Vim command "));
         border.render(frame, box);
-        TextInput{}.style(panel).focused(true).placeholder(":wqa").render(frame, border.inner(box), input);
+        TextInput{}.style(colors.panel).focused(true).placeholder(":wqa").render(frame, border.inner(box), input);
     } else if (prompt == Prompt::Help) {
         const std::string_view lines[] = {
             " edt / keys ",
@@ -482,9 +481,9 @@ void App::render(Frame& frame) {
         auto height = std::min<int>(area.height, std::size(lines));
         auto box = rect((area.width - width) / 2, (area.height - height) / 2, width, height);
         buffer.clear(box);
-        buffer.set_style(box, panel);
+        buffer.set_style(box, colors.panel);
         for (int i = 0; i < height; ++i)
-            buffer.set_string(box.x, box.y + i, lines[i], panel.patch(i ? Style{} : green.bold()), box.width);
+            buffer.set_string(box.x, box.y + i, lines[i], colors.panel.patch(i ? Style{} : colors.success.bold()), box.width);
     }
     if (menu_anchor) render_edit_menu(frame);
 }

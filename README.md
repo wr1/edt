@@ -30,6 +30,7 @@ The default is `tokyo-night`.
 | Ctrl+click or Space in the tree | Add or remove a file from the editor |
 | Shift+click or Shift+Up/Down in the tree | Select a range of files |
 | Drag onto a folder | Move an entry and its annotations |
+| Delete in the tree | Confirm deletion of the highlighted file |
 | Right-click | Open the tree or editor context menu |
 | F6 | Switch between the tree and editor |
 | Ctrl+Up/Down | Jump between open files |

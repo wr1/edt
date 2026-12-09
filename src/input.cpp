@@ -121,6 +121,12 @@ void App::key(KeyEvent key) {
         if (key.ch == U'd') running = false;
         return;
     }
+    if (prompt == Prompt::Delete) {
+        if (key.code == KeyCode::Esc || (!key.ctrl && !key.alt && (key.ch == U'n' || key.ch == U'N')))
+            return act(Action::CancelDelete);
+        if (!key.ctrl && !key.alt && (key.ch == U'y' || key.ch == U'Y')) return act(Action::ConfirmDelete);
+        return;
+    }
     if (prompt == Prompt::New || prompt == Prompt::Move) {
         if (key.code == KeyCode::Esc) prompt = Prompt::None;
         else if (key.code == KeyCode::Enter) {
@@ -166,6 +172,7 @@ void App::key(KeyEvent key) {
         return focus_tree();
     }
     if (tree_focus) {
+        if (key.code == KeyCode::Delete && !key.ctrl && !key.alt && !key.shift) return act(Action::DeleteFile);
         if (key.code == KeyCode::Tab && !key.ctrl && !key.shift) return focus_editor();
         if (key.code == KeyCode::Up || key.code == KeyCode::Down) {
             auto row = shift(tree_row, key.code == KeyCode::Up ? -1 : 1, tree.size() - 1);
@@ -210,10 +217,16 @@ void App::edit_key(Document& doc, KeyEvent key) {
     if (!key.ctrl || (key.ch != U'c' && key.ch != U'x' && key.ch != U'v')) {
         doc.key(key);
     } else if (key.ch == U'v') {
-        if (!clipboard.empty()) doc.paste(clipboard);
+        if (!clipboard || (!key.shift && clipboard->empty())) return;
+        if (key.shift && !doc.editor.has_selection()) doc.editor.select_all(doc.text);
+        doc.paste(*clipboard);
     } else if (doc.editor.has_selection()) {
         clipboard = doc.editor.selected_text(doc.text);
         if (key.ch == U'x') doc.paste("");
+    } else if (key.shift && key.ch == U'c') {
+        EditorState whole_document;
+        whole_document.select_all(doc.text);
+        clipboard = whole_document.selected_text(doc.text);
     }
 }
 
@@ -224,7 +237,7 @@ void App::open_edit_menu(const Document& doc, Position anchor) {
         {"Redo", "Ctrl+Y", U'y', !doc.editor.redo_stack.empty()},
         {"Cut", "Ctrl+X", U'x', selection},
         {"Copy", "Ctrl+C", U'c', selection},
-        {"Paste", "Ctrl+V", U'v', !clipboard.empty()},
+        {"Paste", "Ctrl+V", U'v', clipboard && !clipboard->empty()},
         {"Select all", "Ctrl+A", U'a'},
         {"Save", "Ctrl+S", U's'},
     };
@@ -241,6 +254,7 @@ void App::open_tree_menu(const Entry& entry, Position anchor) {
         {"Rename / move", "", Action::Move, !entry.path.empty()},
         {"Copy path", "", Action::CopyPath},
         {"Refresh", "F5", Action::Refresh},
+        {"Delete file", "Del", Action::DeleteFile, !entry.directory},
     };
     open_menu(anchor);
 }
@@ -336,11 +350,17 @@ std::optional<std::size_t> App::tree_mouse_row(const MouseEvent& mouse) const {
 void App::mouse(const MouseEvent& mouse) {
     using Kind = MouseEvent::Kind;
     using Button = MouseEvent::Button;
-    if (prompt == Prompt::Quit && mouse.kind == Kind::Press && mouse.button == Button::Left) {
-        for (auto [area, action] : buttons)
-            if (action == Action::SaveAll && contains(area, mouse.x, mouse.y)) return act(action);
+    if (prompt != Prompt::None) {
+        if (mouse.kind == Kind::Press && mouse.button == Button::Left) {
+            for (auto [area, action] : buttons) {
+                const bool quit = prompt == Prompt::Quit && action == Action::SaveAll;
+                const bool deleting = prompt == Prompt::Delete &&
+                    (action == Action::ConfirmDelete || action == Action::CancelDelete);
+                if ((quit || deleting) && contains(area, mouse.x, mouse.y)) return act(action);
+            }
+        }
+        return;
     }
-    if (prompt != Prompt::None) return;
     const bool right_click = mouse.kind == Kind::Press && mouse.button == Button::Right;
     if (tree_drag && (mouse.kind == Kind::Move || mouse.kind == Kind::Release)) {
         const auto row = tree_mouse_row(mouse);

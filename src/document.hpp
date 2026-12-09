@@ -47,6 +47,7 @@ private:
     mutable std::vector<Heading> heading_index;
 
     void unindent();
+    bool edit_bullet(cpptui::event::KeyCode key);
 };
 
 } // namespace edt

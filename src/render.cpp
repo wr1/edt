@@ -449,6 +449,26 @@ void App::render(Frame& frame) {
         buffer.set_string(save_button.right(), bar.y, "  [d] Discard  [Esc] Cancel", colors.panel.patch(colors.error),
                           bar.width - save_button.width);
         buttons.emplace_back(save_button, Action::SaveAll);
+    } else if (prompt == Prompt::Delete) {
+        const auto width = std::min<int>(area.width, 72);
+        auto box = rect((area.width - width) / 2, (area.height - 5) / 2, width, 5);
+        buffer.clear(box);
+        auto border = Block{}.borders(Borders::ALL).border_type(BorderType::Rounded)
+            .style(colors.panel).border_style(colors.error).title(Line(" Delete file "));
+        border.render(frame, box);
+        const auto inner = border.inner(box);
+        const auto& entry = tree[tree_row];
+        auto document = documents.find(entry.path);
+        const bool dirty = document != documents.end() && document->second.dirty();
+        buffer.set_string(inner.x, inner.y, entry.path.generic_string(), colors.panel, inner.width);
+        auto message = status.empty() ? (dirty ? "Unsaved edits will be discarded." : "Permanently remove this file?") : status;
+        buffer.set_string(inner.x, inner.y + 1, message, colors.panel.patch(colors.error), inner.width);
+        auto confirm = rect(inner.x, inner.y + 2, 10);
+        auto cancel = rect(confirm.right() + 1, confirm.y, 11);
+        buffer.set_string(confirm.x, confirm.y, "[y] Delete", colors.panel.patch(colors.error.bold()), confirm.width);
+        buffer.set_string(cancel.x, cancel.y, "Esc Cancel", colors.panel.patch(colors.accent), cancel.width);
+        buttons.emplace_back(confirm, Action::ConfirmDelete);
+        buttons.emplace_back(cancel, Action::CancelDelete);
     } else if (prompt == Prompt::Vim) {
         const auto width = std::min<int>(area.width, 36);
         auto box = rect((area.width - width) / 2, (area.height - 3) / 2, width, 3);
@@ -471,8 +491,10 @@ void App::render(Frame& frame) {
             " Ctrl+N  New path   Ctrl+L  Annotate selection or path",
             " Ctrl+S  Save   F2  Save all   F5  Refresh tree",
             " Shift+Tab  Unindent",
-            " Ctrl+C / V or Ctrl+Shift+C / V  Copy / paste",
+            " Ctrl+C / V  Copy / paste",
+            " Ctrl+Shift+C / V  Copy / replace selection or file",
             " Right-click a tree entry or text for actions",
+            " Delete  Confirm removal of the highlighted file",
             " Ctrl+Z / Y  Undo / redo   Ctrl+Q  Quit",
             " Esc  Enter a Vim command such as :wqa",
             " Any key  Close help",

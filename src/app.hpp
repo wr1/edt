@@ -24,8 +24,11 @@ struct Entry {
     bool directory;
 };
 
-enum class Action { New, NewHere, Edit, Annotate, Move, CopyPath, Save, SaveAll, Clear, Refresh, Theme, Help, Quit, FocusTree, FocusEditor };
-enum class Prompt { None, New, Move, Help, Quit, Vim };
+enum class Action {
+    New, NewHere, Edit, Annotate, Move, CopyPath, DeleteFile, ConfirmDelete, CancelDelete,
+    Save, SaveAll, Clear, Refresh, Theme, Help, Quit, FocusTree, FocusEditor
+};
+enum class Prompt { None, New, Move, Delete, Help, Quit, Vim };
 
 class App {
 public:
@@ -93,7 +96,7 @@ private:
     Prompt prompt = Prompt::None;
     cpptui::InputState input;
     std::optional<std::chrono::steady_clock::time_point> vim_deadline;
-    std::string clipboard;
+    std::optional<std::string> clipboard;
     std::vector<std::pair<pid_t, fs::path>> file_viewers;
 
     struct MenuItem {
@@ -130,6 +133,7 @@ private:
     void set_theme(const theme::Palette& palette);
     void open_menu(cpptui::Position anchor);
     void move_path(const fs::path& source, const fs::path& destination);
+    void delete_file();
     std::optional<fs::path> drop_destination(const fs::path& source, const Entry& target) const;
     std::optional<std::size_t> tree_mouse_row(const cpptui::event::MouseEvent& mouse) const;
     void move_menu_selection(int direction);

@@ -253,6 +253,34 @@ void App::finish() {
     handoff_closed_file({});
 }
 
+void App::delete_file() {
+    const auto path = tree[tree_row].path;
+    const auto absolute = checked_path(path);
+    if (!fs::is_regular_file(fs::symlink_status(absolute)))
+        throw std::runtime_error("File is no longer available: " + label(path));
+    if (::unlink(absolute.c_str()) != 0)
+        throw std::system_error(errno, std::generic_category(), "Delete " + label(path));
+
+    auto current = documents.find(path);
+    if (current != documents.end()) {
+        auto open = std::find(view.begin(), view.end(), &current->second);
+        if (open != view.end()) {
+            const auto index = static_cast<std::size_t>(open - view.begin());
+            view.erase(open);
+            if (active_doc > index) --active_doc;
+            active_doc = view.empty() ? 0 : std::min(active_doc, view.size() - 1);
+            top = std::min(top, last_top());
+            follow = true;
+        }
+        documents.erase(current);
+    }
+    selected.erase(path);
+    if (range_anchor == path) range_anchor.reset();
+    refresh(path);
+    prompt = Prompt::None;
+    status = "Deleted " + label(path);
+}
+
 std::optional<fs::path> App::drop_destination(const fs::path& source, const Entry& target) const {
     if (source.empty() || !target.directory || within_path(source, target.path)
         || target.path == source.parent_path()) return std::nullopt;
@@ -502,8 +530,19 @@ void App::act(Action action) {
         break;
     case Action::CopyPath:
         clipboard = (root / tree[tree_row].path).lexically_normal().string();
-        copy_to_system_clipboard(clipboard);
+        copy_to_system_clipboard(*clipboard);
         status = "Copied path";
+        break;
+    case Action::DeleteFile:
+        if (!tree_focus || tree[tree_row].directory) break;
+        status.clear();
+        prompt = Prompt::Delete;
+        break;
+    case Action::ConfirmDelete:
+        if (prompt == Prompt::Delete) delete_file();
+        break;
+    case Action::CancelDelete:
+        if (prompt == Prompt::Delete) prompt = Prompt::None;
         break;
     case Action::Save:
         if (auto* doc = note ? note : view.empty() ? nullptr : view[active_doc]) {

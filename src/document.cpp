@@ -19,6 +19,14 @@ using event::KeyEvent;
 using syntax::Language;
 
 namespace {
+constexpr std::string_view indent_step = "    ";
+
+std::size_t bullet_prefix_length(std::string_view item) {
+    if (item.size() < 2 || (item[0] != '*' && item[0] != '-') ||
+        (item[1] != ' ' && item[1] != '\t')) return 0;
+    return std::min(item.find_first_not_of(" \t", 1), item.size());
+}
+
 std::string normalize_newlines(std::string_view value) {
     std::string result;
     result.reserve(value.size());
@@ -123,8 +131,8 @@ void Document::unindent() {
         const auto& line = text.lines[row];
         auto value = EditorState::content(line);
         std::size_t remove = 0;
-        while (remove < value.size() && remove < 4 && value[remove] == ' ') ++remove;
-        if (remove < value.size() && remove < 4 && value[remove] == '\t') ++remove;
+        while (remove < value.size() && remove < indent_step.size() && value[remove] == ' ') ++remove;
+        if (remove < value.size() && remove < indent_step.size() && value[remove] == '\t') ++remove;
         changed |= remove != 0;
         lines.push_back(EditorState::slice(line, remove));
         if (caret.row == row) caret.byte -= std::min(caret.byte, remove);
@@ -137,15 +145,38 @@ void Document::unindent() {
     syntax.invalidate(first.row, count, count);
 }
 
+bool Document::edit_bullet(KeyCode key) {
+    const auto row = editor.selected;
+    const auto& original_line = text.lines[row];
+    const auto value = EditorState::content(original_line);
+    const auto indent = value.find_first_not_of(" \t");
+    if (indent == value.npos) return false;
+    const auto prefix = bullet_prefix_length(std::string_view(value).substr(indent));
+    if (prefix == 0) return false;
+
+    if (key == KeyCode::Backspace) {
+        if (editor.column != indent + prefix) return false;
+        if (indent != 0) {
+            unindent();
+            return true;
+        }
+        editor.commit(text, row, 1, {EditorState::slice(original_line, prefix)}, {row, 0});
+    } else {
+        auto line = original_line;
+        line.spans.emplace(line.spans.begin(), std::string(indent_step));
+        editor.commit(text, row, 1, {std::move(line)}, {row, editor.column + indent_step.size()});
+    }
+    syntax.invalidate(row, 1, 1);
+    return true;
+}
+
 void Document::key(KeyEvent key) {
     if (key.code == KeyCode::Enter && !key.ctrl && !key.alt) {
         const auto start = editor.selection().first;
         const auto line = EditorState::content(text.lines[start.row]);
         const auto before = std::string_view(line).substr(0, start.byte);
         auto prefix = std::min(before.find_first_not_of(" \t"), before.size());
-        const auto item = before.substr(prefix);
-        if (item.size() >= 2 && (item[0] == '*' || item[0] == '-') && (item[1] == ' ' || item[1] == '\t'))
-            prefix += std::min(item.find_first_not_of(" \t", 1), item.size());
+        prefix += bullet_prefix_length(before.substr(prefix));
         paste("\n" + std::string(before.substr(0, prefix)));
         return;
     }
@@ -153,6 +184,9 @@ void Document::key(KeyEvent key) {
         unindent();
         return;
     }
+    if (!key.ctrl && !key.alt && !editor.has_selection() &&
+        (key.code == KeyCode::Tab || key.code == KeyCode::Backspace) && edit_bullet(key.code))
+        return;
     bool redo = key.ctrl && (key.ch == U'y' || (key.ch == U'z' && key.shift));
     bool history = key.ctrl && (key.ch == U'z' || redo);
     if (history) {
